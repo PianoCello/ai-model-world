@@ -58,7 +58,7 @@ jobs:
           if [ "$merge_status" -ne 0 ]; then
             conflicts=$(git diff --name-only --diff-filter=U)
             external_conflicts=$(printf '%s\n' "$conflicts" \
-              | grep -Ev '^(data/[^/]+\.json|\.github/workflows/)' || true)
+              | grep -Ev '^(data/[^/]+\.json$|\.github/workflows/)' || true)
 
             if [ -z "$conflicts" ] || [ -n "$external_conflicts" ]; then
               echo "::error::上游代码存在需要人工处理的冲突"
@@ -68,6 +68,13 @@ jobs:
             fi
 
             echo "冲突仅涉及 Fork 自主管理的数据或工作流，保留 Fork 版本"
+            # Git 无法用 restore 同时处理仍处于冲突状态、且 Fork 中不存在的路径。
+            # 在 Actions 的临时检出中显式保留 Fork 对这些路径的删除决议。
+            while IFS= read -r -d '' path; do
+              if ! git cat-file -e "$before_merge:$path" 2>/dev/null; then
+                git --literal-pathspecs rm -f -- "$path"
+              fi
+            done < <(git diff --name-only --diff-filter=U -z)
           fi
 
           # 即使这些文件能被 Git 自动合并，也统一恢复为合并前的 Fork 版本。
@@ -77,6 +84,7 @@ jobs:
             ':(glob)data/*.json' \
             .github/workflows
 
+          git diff --cached --exit-code -- ':(glob)data/*.json' .github/workflows
           git commit --no-edit
           git push origin main
 
